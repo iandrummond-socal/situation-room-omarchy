@@ -1,0 +1,178 @@
+"""P21-60/62: room/peer.py. owner_pid reads the live TCP table (this test's own loopback sockets); frame_owned is judged on fake
+process tables so every refusal has its own case. The fake tables carry each system's own image paths (Windows: WebView2 under
+the frame's pythonw.exe; POSIX: WebKitGTK's helpers under tsar-frame), so the walk logic runs on both; the frame_image tests read
+the Windows machine-config derivation and are Windows-only (their POSIX twin, the instance marker, is test_posix_peer).
+
+    python -m unittest room.tests.test_peer
+"""
+import json
+import os
+import socket
+import tempfile
+import unittest
+from unittest import mock
+
+from room import peer, platform
+
+if platform.IS_WINDOWS:
+    FRAME = "c:\\projects\\sample\\tsar\\frame\\.venv\\scripts\\pythonw.exe"
+    WEBVIEW = "c:\\program files (x86)\\microsoft\\edgewebview\\application\\155\\msedgewebview2.exe"
+    OTHER_FRAME = "c:\\other\\tree\\frame\\.venv\\scripts\\pythonw.exe"
+    NOT_WEBVIEW = "c:\\program files\\python313\\python.exe"
+    EXPLORER = "c:\\windows\\explorer.exe"
+else:
+    FRAME = "/usr/bin/tsar-frame"
+    WEBVIEW = "/usr/lib/webkitgtk-6.0/WebKitNetworkProcess"
+    OTHER_FRAME = "/home/someone/other/tree/tsar-frame"
+    NOT_WEBVIEW = "/usr/bin/python3"
+    EXPLORER = "/usr/lib/systemd/systemd"
+
+
+class OwnerPid(unittest.TestCase):
+    def test_a_live_loopback_connection_resolves_to_its_own_process_and_a_closed_one_to_nothing(self):
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+        self.addCleanup(server.close)
+        port = server.getsockname()[1]
+        client = socket.create_connection(("127.0.0.1", port))
+        accepted, _ = server.accept()
+        self.addCleanup(accepted.close)
+        client_port = client.getsockname()[1]
+        self.assertEqual(peer.owner_pid(client_port, port), os.getpid())
+        self.assertIsNone(peer.owner_pid(client_port, port + 1))                    # the pair must match, not just the client port
+        client.close()
+        accepted.close()
+        self.assertIsNone(peer.owner_pid(client_port, port))                        # a closed socket has no owner
+
+
+class FrameOwned(unittest.TestCase):
+    def check(self, parents, info, pid=300, image=lambda: peer._normal(FRAME)):
+        return peer.frame_owned(pid, parents=lambda: parents, process=lambda p: info.get(p), image=image)
+
+    def test_a_lookalike_frame_tree_elsewhere_is_refused_and_the_exact_path_matches_in_any_case_or_slash_form(self):
+        ok, why = self.check({300: 200, 200: 100}, {300: (WEBVIEW, 30), 200: (WEBVIEW, 20), 100: (OTHER_FRAME, 10)})
+        self.assertFalse(ok)
+        self.assertIn("not under the cockpit frame", why)
+        if platform.IS_WINDOWS:                                     # Windows paths fold case and slash form
+            self.assertEqual(self.check({300: 100}, {300: (WEBVIEW, 30), 100: (FRAME.upper().replace("\\", "/"), 10)})[0], True)
+        else:                                                       # POSIX: case matters; only the exact path is the frame
+            self.assertEqual(self.check({300: 100}, {300: (WEBVIEW, 30), 100: (FRAME.upper(), 10)})[0], False)
+            self.assertEqual(self.check({300: 100}, {300: (WEBVIEW, 30), 100: ("/usr/bin/../bin/tsar-frame", 10)})[0], True)
+
+    def test_a_frame_the_machine_config_cannot_name_fails_closed(self):
+        ok, why = self.check({300: 100}, {300: (WEBVIEW, 30), 100: (FRAME, 10)}, image=lambda: None)
+        self.assertFalse(ok)
+        self.assertIn("cannot be resolved", why)
+
+    @unittest.skipUnless(platform.IS_WINDOWS, "the frame venv's pythonw.exe from the machine config is Windows-only; POSIX reads "
+                         "instance.json (test_posix_peer.InstanceMarker)")
+    def test_frame_image_is_the_machine_configs_product_root_frame_venv_and_none_when_unresolvable(self):
+        self.assertEqual(peer.frame_image(lambda: {"product_root": "C:/product"}), peer._normal("C:/product/frame/.venv/Scripts/pythonw.exe"))
+        for failure in (peer.machine_config.MachineConfigError("bad"), KeyError("product_root"), OSError("gone")):
+            def fails(failure=failure):
+                raise failure
+            self.assertIsNone(peer.frame_image(fails))
+        self.assertIsNone(peer.frame_image(lambda: {}))
+
+    @unittest.skipUnless(platform.IS_WINDOWS, "the frame venv's pythonw.exe from the machine config is Windows-only; POSIX reads "
+                         "instance.json (test_posix_peer.InstanceMarker)")
+    def test_the_default_loader_reads_the_config_file_and_an_absent_one_fails_closed_with_no_registry(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"ROOM_MACHINE_CONFIG": os.path.join(tmp, "config.json")}):
+            self.assertIsNone(peer.frame_image())                       # no file: load() is {}, so no product_root
+            with open(os.path.join(tmp, "config.json"), "w", encoding="utf-8") as stream:
+                json.dump({"product_root": tmp}, stream)
+            self.assertEqual(peer.frame_image(), peer._normal(os.path.join(tmp, "frame", ".venv", "Scripts", "pythonw.exe")))
+
+    def test_a_webview_process_under_the_frame_host_passes(self):
+        # network service 300 <- browser 200 <- frame pythonw 100, each started before its child
+        self.assertEqual(self.check({300: 200, 200: 100}, {300: (WEBVIEW, 30), 200: (WEBVIEW, 20), 100: (FRAME, 10)}), (True, ""))
+
+    def test_a_process_that_is_not_webview_is_refused_even_under_the_frame_host(self):
+        ok, why = self.check({300: 100}, {300: (NOT_WEBVIEW, 30), 100: (FRAME, 10)})
+        self.assertFalse(ok)
+        self.assertIn(f"not {peer.WEBVIEW_WHAT}", why)
+
+    def test_a_webview_that_is_not_under_the_frame_is_refused(self):
+        ok, why = self.check({300: 200, 200: 1}, {300: (WEBVIEW, 30), 200: (WEBVIEW, 20), 1: (EXPLORER, 5)})
+        self.assertFalse(ok)
+        self.assertIn("not under the cockpit frame", why)
+
+    def test_a_parent_started_after_its_child_is_a_reused_pid_and_breaks_the_chain(self):
+        ok, why = self.check({300: 200, 200: 100}, {300: (WEBVIEW, 30), 200: (WEBVIEW, 20), 100: (FRAME, 25)})
+        self.assertFalse(ok)
+        self.assertIn("not trustworthy", why)
+
+    def test_an_unreadable_or_missing_process_is_refused(self):
+        self.assertFalse(self.check({300: 200}, {300: (WEBVIEW, 30)})[0])           # the parent cannot be opened
+        self.assertFalse(self.check({}, {300: (WEBVIEW, 30)})[0])                   # no parent row
+        self.assertFalse(self.check({300: 200}, {})[0])                             # the caller itself cannot be opened
+
+    def test_a_chain_longer_than_the_hop_limit_is_refused(self):
+        n = peer.MAX_HOPS + 2
+        parents = {300 - i: 300 - i - 1 for i in range(n)}
+        info = {300 - i: (WEBVIEW, 300 - i) for i in range(n + 1)}
+        info[300 - n] = (FRAME, 1)
+        self.assertFalse(self.check(parents, info)[0])
+
+
+class VendorAncestor(unittest.TestCase):
+    if platform.IS_WINDOWS:
+        CLAUDE, PY = "c:\\users\\someone\\.local\\bin\\claude.exe", "c:\\program files\\python313\\python.exe"
+        CODEX = "c:\\program files\\windowsapps\\openai\\codex.exe"
+        LOOKALIKE = "c:\\tools\\notclaude.exe"
+    else:                                     # the asked names stay "claude.exe"/"codex.exe": POSIX matches them as claude/codex
+        CLAUDE, PY = "/home/someone/.local/bin/claude", "/usr/bin/python3"
+        CODEX = "/usr/lib/node_modules/@openai/codex/vendor/x86_64-unknown-linux-musl/codex/codex"
+        LOOKALIKE = "/home/someone/tools/notclaude"
+
+    def find(self, parents, info, pid=300, images=("claude.exe",)):
+        return peer.vendor_ancestor(pid, images, parents=lambda: parents, process=lambda p: info.get(p))
+
+    def test_the_proxys_direct_claude_parent_is_found_with_its_start_time_and_image(self):
+        self.assertEqual(self.find({300: 200}, {300: (self.PY, 30), 200: (self.CLAUDE, 20)}), (200, 20, "claude.exe"))
+
+    def test_the_process_itself_counts_and_the_nearest_match_wins_over_one_further_up(self):
+        self.assertEqual(self.find({300: 200, 200: 100}, {300: (self.CLAUDE, 30), 200: (self.PY, 20), 100: (self.CLAUDE, 10)}),
+                         (300, 30, "claude.exe"))
+        self.assertEqual(self.find({300: 200, 200: 100}, {300: (self.PY, 30), 200: (self.CLAUDE, 20), 100: (self.CLAUDE, 10)}),
+                         (200, 20, "claude.exe"))
+
+    def test_the_nearest_vendor_of_any_listed_image_wins_and_a_farther_one_is_never_reached(self):
+        both = ("claude.exe", "codex.exe")
+        # proxy <- codex.exe <- claude.exe: the Codex is the guest's app, the Claude above it is only who started that
+        self.assertEqual(self.find({300: 200, 200: 100}, {300: (self.PY, 30), 200: (self.CODEX, 20), 100: (self.CLAUDE, 10)}, images=both),
+                         (200, 20, "codex.exe"))
+        # proxy <- claude.exe <- codex.exe: the reverse nesting resolves the nearer Claude
+        self.assertEqual(self.find({300: 200, 200: 100}, {300: (self.PY, 30), 200: (self.CLAUDE, 20), 100: (self.CODEX, 10)}, images=both),
+                         (200, 20, "claude.exe"))
+
+    def test_a_lookalike_image_name_is_not_the_vendor(self):
+        why = self.find({300: 200}, {300: (self.PY, 30), 200: (self.LOOKALIKE, 20)})
+        self.assertIsInstance(why, str)
+        self.assertIn("no claude.exe", why)
+
+    def test_a_chain_with_no_vendor_a_missing_row_or_an_unreadable_process_gives_a_reason(self):
+        for parents, info in (({300: 200}, {300: (self.PY, 30), 200: (self.PY, 20)}), ({}, {300: (self.PY, 30)}),
+                              ({300: 200}, {300: (self.PY, 30)}), ({300: 200}, {})):
+            with self.subTest(parents=parents):
+                self.assertIsInstance(self.find(parents, info), str)
+        self.assertIsInstance(self.find({}, {}, pid=None), str)
+
+    def test_a_parent_started_after_its_child_is_a_reused_pid_and_is_refused(self):
+        why = self.find({300: 200}, {300: (self.PY, 30), 200: (self.CLAUDE, 35)})
+        self.assertIsInstance(why, str)
+        self.assertIn("not trustworthy", why)
+
+    def test_a_chain_longer_than_the_hop_limit_finds_nothing(self):
+        n = peer.MAX_HOPS + 2
+        parents = {300 - i: 300 - i - 1 for i in range(n)}
+        info = {300 - i: (self.PY, 300 - i) for i in range(n)}
+        info[300 - n] = (self.CLAUDE, 1)
+        self.assertIsInstance(self.find(parents, info), str)
+        info[300 - peer.MAX_HOPS] = (self.CLAUDE, 1)                # exactly MAX_HOPS parents up is still reached
+        self.assertEqual(self.find(parents, info), (300 - peer.MAX_HOPS, 1, "claude.exe"))
+
+
+if __name__ == "__main__":
+    unittest.main()

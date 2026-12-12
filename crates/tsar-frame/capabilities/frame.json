@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "frame",
+  "description": "The frame's own pages (the bundled waiting page): the two custom commands only. Room origins get the same two commands at runtime, one exact http://127.0.0.1:<port> each (popout::capability_for); no opener or other plugin permission is ever granted.",
+  "local": true,
+  "windows": ["main", "popout-*"],
+  "permissions": ["allow-popout", "allow-set-title"]
+}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=The Situation Room
+GenericName=AI Room
+Comment=Open the cockpit of your TSaR rooms
+Exec=tsar-frame
+TryExec=tsar-frame
+Icon=tsar
+Terminal=false
+Categories=Development;
+Keywords=tsar;situation;room;claude;codex;agents;
+StartupNotify=true
+StartupWMClass=tsar-frame

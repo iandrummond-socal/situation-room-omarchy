@@ -1,0 +1,6 @@
+The Situation Room on Omarchy Linux
+This port includes the work of The Situation Room (TSaR).
+
+Upstream: https://github.com/jakebotticello/TheSituationRoom
+Imported commit: 376a3990ecf52efe6d78314909cbb4a657a953b1
+License: MIT (see LICENSE). The upstream copyright notice is kept in LICENSE.

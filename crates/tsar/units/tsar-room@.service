@@ -1,0 +1,19 @@
+# tsar-managed: rendered by `tsar setup` from crates/tsar/units/tsar-room@.service; a re-run replaces it.
+# One room's daemon (python -m room --room %i), launched through `tsar launch` as upstream's TSaRRoom_<id> task.
+# `tsar room start <id>` writes tsar-room@<id>.service.d/tsar.conf with the room's own log (rooms.json); the
+# ExecStart below is only the default for an instance that has none.
+[Unit]
+Description=The Situation Room room %i
+Documentation=https://github.com/jakebotticello/TheSituationRoom
+
+[Service]
+Type=simple
+ExecStart=@TSAR@ launch run-room %i @LOG@
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=infinity
+UMask=0077
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

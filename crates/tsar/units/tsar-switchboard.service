@@ -1,0 +1,17 @@
+# tsar-managed: rendered by `tsar setup` from crates/tsar/units/tsar-switchboard.service; a re-run replaces it.
+# The switchboard (room.host, the Steward's host), launched through `tsar launch` as upstream's TSaRSwitchboard task.
+[Unit]
+Description=The Situation Room switchboard
+Documentation=https://github.com/jakebotticello/TheSituationRoom
+
+[Service]
+Type=simple
+ExecStart=@TSAR@ launch run-switchboard @LOG@
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=infinity
+UMask=0077
+KillMode=mixed
+
+[Install]
+WantedBy=default.target

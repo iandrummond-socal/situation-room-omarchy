@@ -1,0 +1,50 @@
+{
+  "_doc": "The start-page contract (P21-67 A), run by BOTH crates/tsar-frame/src/home.rs (tests) and room/tests/test_pick_home_drift.py, which loads pick_home, registered_room, room_origin and read_last_room out of upstream frame/host.py with ast. rows are the registry's {id: row}, keys sorted; up lists the ids the probe says answer; asked is every (id, origin) the probe was asked, in order. A null expect is None. read_last_room: file is lastroom.json's text, null for no file.",
+  "pick_home": [
+    {"name": "the last used room wins when it answers", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "last": "kestrel", "steward_port": 8780, "up": ["kestrel", "tsar"], "expect": "http://127.0.0.1:8790/", "asked": [["kestrel", "http://127.0.0.1:8790/"]]},
+    {"name": "a down last room falls to tsar", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "last": "kestrel", "steward_port": 8780, "up": ["tsar", "website"], "expect": "http://127.0.0.1:8787/", "asked": [["kestrel", "http://127.0.0.1:8790/"], ["tsar", "http://127.0.0.1:8787/"]]},
+    {"name": "then the rest in sorted order", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "last": "kestrel", "steward_port": 8780, "up": ["website"], "expect": "http://127.0.0.1:8791/", "asked": [["kestrel", "http://127.0.0.1:8790/"], ["tsar", "http://127.0.0.1:8787/"], ["website", "http://127.0.0.1:8791/"]]},
+    {"name": "no room running is the empty console", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "last": "kestrel", "steward_port": 8780, "up": [], "expect": "http://127.0.0.1:8780/console"},
+    {"name": "no rooms at all is the console on the given port", "rows": {}, "last": null, "steward_port": 8781, "up": ["tsar"], "expect": "http://127.0.0.1:8781/console", "asked": []},
+    {"name": "an unlisted id is never probed or opened", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "last": "ghost", "steward_port": 8780, "up": ["ghost", "tsar"], "expect": "http://127.0.0.1:8787/", "never_asked": "ghost"},
+    {"name": "the url is built from the registered port only", "rows": {"tsar": {"port": 8787}}, "last": null, "steward_port": 8780, "up": [], "expect": "http://127.0.0.1:8780/console", "asked": [["tsar", "http://127.0.0.1:8787/"]]},
+    {"name": "no last room starts at tsar", "rows": {"alpha": {"port": 8792}, "tsar": {"port": 8787}}, "last": null, "steward_port": 8780, "up": ["alpha", "tsar"], "expect": "http://127.0.0.1:8787/", "asked": [["tsar", "http://127.0.0.1:8787/"]]},
+    {"name": "last room tsar is asked once", "rows": {"alpha": {"port": 8792}, "tsar": {"port": 8787}}, "last": "tsar", "steward_port": 8780, "up": ["alpha"], "expect": "http://127.0.0.1:8792/", "asked": [["tsar", "http://127.0.0.1:8787/"], ["alpha", "http://127.0.0.1:8792/"]]},
+    {"name": "no tsar row goes straight to the rest", "rows": {"beta": {"port": 8793}, "kestrel": {"port": 8790}}, "last": null, "steward_port": 8780, "up": ["kestrel"], "expect": "http://127.0.0.1:8790/", "asked": [["beta", "http://127.0.0.1:8793/"], ["kestrel", "http://127.0.0.1:8790/"]]},
+    {"name": "a string port is the int it spells", "rows": {"tsar": {"port": "8787"}}, "last": null, "steward_port": 8780, "up": ["tsar"], "expect": "http://127.0.0.1:8787/"}
+  ],
+  "registered_room": [
+    {"url": "http://127.0.0.1:8790/web/chair.html?x=1", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": "kestrel"},
+    {"url": "http://127.0.0.1:8787/", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": "tsar"},
+    {"url": "http://127.0.0.1:8780/", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": "https://127.0.0.1:8790/", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": "http://localhost:8790/", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": "chrome-error://chromewebdata/", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": "", "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": null, "rows": {"kestrel": {"port": 8790}, "tsar": {"port": 8787}, "website": {"port": 8791}}, "expect": null},
+    {"url": "http://user:pw@127.0.0.1:8790/", "rows": {"kestrel": {"port": 8790}}, "expect": "kestrel"},
+    {"url": "http://127.0.0.1:99999999/", "rows": {"kestrel": {"port": 8790}}, "expect": null},
+    {"url": "file:///tmp/x.html", "rows": {"kestrel": {"port": 8790}}, "expect": null},
+    {"url": "http://127.0.0.1:8790/", "rows": {}, "expect": null},
+    {"url": "http://127.0.0.1:8790/", "rows": {"aaa": {"port": "x"}, "kestrel": {"port": 8790}}, "expect": null},
+    {"url": "http://127.0.0.1:8790/", "rows": {"aaa": {"nope": 1}, "kestrel": {"port": 8790}}, "expect": null},
+    {"url": "http://127.0.0.1:8790/", "rows": {"kestrel": {"port": "8790"}}, "expect": "kestrel"}
+  ],
+  "room_origin": [
+    {"row": {"port": 8787}, "expect": "http://127.0.0.1:8787/"},
+    {"row": {"port": "8790"}, "expect": "http://127.0.0.1:8790/"},
+    {"row": {"port": " 8791 "}, "expect": "http://127.0.0.1:8791/"},
+    {"row": {"id": "tsar", "port": 8787, "up": true}, "expect": "http://127.0.0.1:8787/"}
+  ],
+  "read_last_room": [
+    {"file": null, "expect": null},
+    {"file": "{\"room\": \"kestrel\"}", "expect": "kestrel"},
+    {"file": "{\"room\": \"tsar\", \"other\": 1}", "expect": "tsar"},
+    {"file": "{not json", "expect": null},
+    {"file": "[]", "expect": null},
+    {"file": "{}", "expect": null},
+    {"file": "{\"room\": 7}", "expect": null},
+    {"file": "{\"room\": null}", "expect": null},
+    {"file": "\"kestrel\"", "expect": null}
+  ]
+}

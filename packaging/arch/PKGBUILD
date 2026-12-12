@@ -1,0 +1,101 @@
+# Maintainer: local build, not published to the AUR
+#
+# The Situation Room on Omarchy: the three Rust binaries, the desktop entry, the icon, LICENSE and NOTICE.
+#
+# What this package does NOT ship, on purpose:
+# - No engine (the Python room) and no codeboard: decision 1 makes the product root a git clone at
+#   $XDG_DATA_HOME/tsar/src that `tsar setup` makes and updates. The codeboard is used prebuilt from that
+#   clone (web/codeboard/assets); it is never rebuilt here.
+# - No systemd units: decision 3 has `tsar setup` render them into $XDG_CONFIG_HOME/systemd/user, the only
+#   source of units, so nothing under /usr/lib/systemd can shadow them. (crates/tsar/units holds the
+#   templates `tsar` renders from; they are not installed.)
+# - No Hyprland config: packaging/hypr/tsar.lua is an opt-in snippet the member adds on their own yes.
+#
+# Source: the local checkout, as a -git package. `git+file://` clones the COMMITTED tip of `main` of the
+# repo this PKGBUILD sits in (two folders up), so uncommitted changes are not built. That keeps the build
+# reproducible from a commit, needs no tarball step, and works with `makepkg --printsrcinfo`.
+#
+# Build and install (the member runs this; it asks for sudo to install):
+#   makepkg -si --dir <checkout>/packaging/arch     (or run `makepkg -si` from inside packaging/arch)
+#
+# Rust: `cargo` comes from Arch's `rust` or `rustup` package, or from mise on PATH. The repo's
+# rust-toolchain.toml asks for stable; the code needs Rust 1.82 or newer.
+
+pkgname=tsar-git
+_name=tsar
+pkgver=0.1.0.r0.0000000
+pkgrel=1
+pkgdesc='The Situation Room: a room of AI chairs with a desktop frame (Omarchy port)'
+arch=('x86_64')
+url='https://github.com/jakebotticello/TheSituationRoom'
+license=('MIT')
+depends=(
+  'webkit2gtk-4.1'
+  'libayatana-appindicator'
+  'python'
+  'git'
+)
+makedepends=(
+  'cargo'
+  'imagemagick'
+)
+optdepends=(
+  'claude-code: the Claude chairs'
+  'openai-codex: the Codex chairs'
+  'nodejs: the codeboard runtime'
+  'uv: the Python environment tsar setup builds for the room'
+)
+provides=("${_name}")
+conflicts=("${_name}")
+options=('!lto')
+source=("${_name}::git+file://${startdir%/packaging/arch}#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${_name}"
+  printf '0.1.0.r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "${_name}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "${_name}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  # `tsar setup` clones the engine from here by default: the checkout this package came from, not makepkg's scratch clone
+  # (which a clean removes). It is compiled into `tsar` and must still be a git repository when setup runs.
+  export TSAR_SOURCE_REPO="${startdir%/packaging/arch}"
+  cargo build --release --locked -p tsar -p tsar-pty
+  # tsar-frame is a Tauri app: without `custom-protocol` Tauri builds in dev mode (dev CSP, dev URL rules).
+  # The tauri CLI turns it on for release builds; a plain cargo build has to name it.
+  cargo build --release --locked -p tsar-frame --features tauri/custom-protocol
+
+  # logos/Icon.png is 500x500, not a hicolor size: scale it to the two sizes launchers ask for.
+  magick logos/Icon.png -resize 256x256 target/tsar-256.png
+  magick logos/Icon.png -resize 128x128 target/tsar-128.png
+}
+
+check() {
+  cd "${_name}"
+  # tsar-frame is left out: it is a GUI and a build chroot may have no display.
+  ./target/release/tsar --help >/dev/null
+  ./target/release/tsar-pty --help >/dev/null
+}
+
+package() {
+  cd "${_name}"
+  install -Dm755 target/release/tsar "${pkgdir}/usr/bin/tsar"
+  install -Dm755 target/release/tsar-frame "${pkgdir}/usr/bin/tsar-frame"
+  install -Dm755 target/release/tsar-pty "${pkgdir}/usr/bin/tsar-pty"
+
+  install -Dm644 packaging/tsar.desktop "${pkgdir}/usr/share/applications/tsar.desktop"
+  install -Dm644 target/tsar-256.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/tsar.png"
+  install -Dm644 target/tsar-128.png "${pkgdir}/usr/share/icons/hicolor/128x128/apps/tsar.png"
+
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 NOTICE "${pkgdir}/usr/share/licenses/${pkgname}/NOTICE"
+}
